@@ -126,6 +126,89 @@
     });
     return h;
   }
+
+  // ---- Campo de busca para listas longas (categoria): digite para filtrar; o <select> continua sendo a fonte do valor.
+  function melhorarCombo(sel) {
+    if (sel.dataset.comboOk) return; sel.dataset.comboOk = "1";
+    var obrig = sel.required; sel.required = false;
+    var desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    var wrap = document.createElement("div"); wrap.className = "combo";
+    var inp = document.createElement("input"); inp.type = "text"; inp.className = "combo-in"; inp.autocomplete = "off"; inp.setAttribute("role", "combobox"); inp.setAttribute("aria-expanded", "false");
+    var ul = document.createElement("ul"); ul.className = "combo-lista"; ul.setAttribute("role", "listbox"); ul.hidden = true;
+    sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(inp); wrap.appendChild(ul); wrap.appendChild(sel); sel.style.display = "none";
+    var itens = [], ativo = -1;
+    function ler() {
+      itens = []; var grupo = "";
+      Array.prototype.forEach.call(sel.querySelectorAll("option"), function (o) {
+        var g = o.parentNode.tagName === "OPTGROUP" ? o.parentNode.label : "";
+        itens.push({ valor: o.value, texto: o.textContent, grupo: g, n: L.normalizar(o.textContent) });
+      });
+    }
+    function textoVazio() { var o = itens.filter(function (i) { return !i.valor; })[0]; return o ? o.texto : ""; }
+    function sync() {
+      ler(); var o = itens.filter(function (i) { return i.valor && i.valor === sel.value; })[0];
+      inp.value = o ? o.texto : ""; inp.placeholder = (obrig ? "Digite para procurar ou escolha…" : (textoVazio() || "Todas"));
+      inp.setCustomValidity(obrig && !sel.value ? "Escolha uma categoria da lista." : "");
+    }
+    function filtrados() {
+      var termo = L.normalizar(inp.value).split(" ").filter(Boolean);
+      var sel0 = itens.filter(function (i) { return i.valor && i.valor === sel.value; })[0];
+      if (sel0 && inp.value === sel0.texto) termo = [];
+      return itens.filter(function (i) { return i.valor && termo.every(function (t) { return i.n.indexOf(t) >= 0; }); });
+    }
+    function abrir() {
+      var lista = filtrados(), h = "", g = null; ativo = lista.length ? 0 : -1;
+      lista.forEach(function (i, k) {
+        if (i.grupo !== g) { g = i.grupo; if (g) h += '<li class="combo-grupo" role="presentation">' + esc(g) + "</li>"; }
+        h += '<li role="option" data-k="' + k + '" class="combo-op' + (k === ativo ? " act" : "") + '">' + esc(i.texto) + "</li>";
+      });
+      if (!lista.length) h = '<li class="combo-vazio">Nenhuma categoria encontrada.</li>';
+      ul.innerHTML = h; ul.hidden = false; inp.setAttribute("aria-expanded", "true"); ul._lista = lista;
+    }
+    function fechar() { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); }
+    function marcar(k) {
+      var ops = ul.querySelectorAll(".combo-op"); if (!ops.length) return;
+      ativo = (k + ops.length) % ops.length;
+      Array.prototype.forEach.call(ops, function (o, i) { o.classList.toggle("act", i === ativo); });
+      ops[ativo].scrollIntoView({ block: "nearest" });
+    }
+    function escolher(item) {
+      var antes = sel.value; desc.set.call(sel, item ? item.valor : ""); inp.value = item ? item.texto : ""; fechar();
+      inp.setCustomValidity(obrig && !sel.value ? "Escolha uma categoria da lista." : "");
+      if (sel.value !== antes) sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    inp.addEventListener("focus", function () { inp.select(); abrir(); });
+    inp.addEventListener("click", function () { if (ul.hidden) abrir(); });
+    inp.addEventListener("input", function () {
+      if (!inp.value.trim() && !obrig) escolher(null);
+      else { if (sel.value) { desc.set.call(sel, ""); } inp.setCustomValidity(obrig ? "Escolha uma categoria da lista." : ""); }
+      abrir();
+    });
+    inp.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowDown") { ev.preventDefault(); if (ul.hidden) abrir(); else marcar(ativo + 1); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); if (!ul.hidden) marcar(ativo - 1); }
+      else if (ev.key === "Enter") { if (!ul.hidden && ul._lista && ul._lista[ativo]) { ev.preventDefault(); escolher(ul._lista[ativo]); } }
+      else if (ev.key === "Escape") { if (!ul.hidden) { ev.stopPropagation(); ev.preventDefault(); fechar(); sync(); } }
+      else if (ev.key === "Tab") { if (!ul.hidden && !sel.value && ul._lista && ul._lista[ativo]) escolher(ul._lista[ativo]); }
+    });
+    inp.addEventListener("blur", function () { setTimeout(function () { if (!ul.hidden) { fechar(); if (!sel.value && inp.value.trim()) { var l = filtrados(); if (l.length === 1) escolher(l[0]); } sync(); } }, 120); });
+    ul.addEventListener("mousedown", function (ev) {
+      var li = ev.target.closest(".combo-op"); if (!li) return; ev.preventDefault();
+      escolher(ul._lista[parseInt(li.getAttribute("data-k"), 10)]);
+    });
+    Object.defineProperty(sel, "value", { get: function () { return desc.get.call(sel); }, set: function (v) { desc.set.call(sel, v); sync(); } });
+    new MutationObserver(function () { sync(); }).observe(sel, { childList: true });
+    sel.addEventListener("change", sync);
+    sync();
+  }
+  function varrerCombos(raiz) { (raiz || document).querySelectorAll("select[data-combo]").forEach(melhorarCombo); }
+  var obsCombos = null;
+  function iniciarCombos() {
+    if (obsCombos) return;
+    obsCombos = new MutationObserver(function () { varrerCombos(); });
+    obsCombos.observe(document.body, { childList: true, subtree: true });
+    varrerCombos();
+  }
   function opcoesPessoas(atual, vazio) {
     return '<option value="">' + esc(vazio || "Todos") + "</option>" + F.dados.pessoas.map(function (p) {
       return '<option value="' + esc(p.id) + '"' + (p.id === atual ? " selected" : "") + ">" + esc(p.nome) + "</option>";
@@ -193,6 +276,7 @@
 
   // ---------- moldura do Financeiro ----------
   async function montar(el, arg) {
+    iniciarCombos();
     A = window.PainelApp; db = A.db; esc = A.esc; aviso = A.aviso;
     var partes = (arg || "").split("?");
     var sub = partes[0] || "inicio";
@@ -301,14 +385,14 @@
       '<div class="card form-lanc"><h2>Novo lançamento</h2>' +
       '<form id="f-lanc" autocomplete="off">' +
       '<div class="tipo-bt" role="radiogroup" aria-label="Tipo do lançamento">' +
-      '<label class="tb"><input type="radio" name="tipo" value="saida" checked><span>Saída<small>dinheiro que sai</small></span></label>' +
-      '<label class="tb"><input type="radio" name="tipo" value="entrada"><span>Entrada<small>dinheiro que entra</small></span></label></div>' +
+      '<label class="tb"><input type="radio" name="tipo" value="saida" checked><span>− Saída<small>dinheiro que sai</small></span></label>' +
+      '<label class="tb"><input type="radio" name="tipo" value="entrada"><span>+ Entrada<small>dinheiro que entra</small></span></label></div>' +
       rotulo("Valor (R$)", "Digite o valor com vírgula nos centavos, por exemplo 1.250,00.", "l-valor") +
       '<input id="l-valor" inputmode="decimal" placeholder="0,00" required>' +
       '<label for="l-pessoa" id="l-pessoa-rot">Fornecedor' + dica("Quem vai receber (fornecedor) ou quem vai pagar (cliente). Se o nome ainda não existir, ele é criado ao salvar. Pode deixar em branco.") + "</label>" +
       '<input id="l-pessoa" placeholder="Digite o nome"><div id="l-sug" class="sug"></div>' +
-      rotulo("Categoria", "Define em que linha do resultado este lançamento aparece. Na dúvida, escolha a mais parecida; dá para trocar depois.", "l-cat") +
-      '<select id="l-cat" required></select>' +
+      rotulo("Categoria", "Define em que linha do resultado este lançamento aparece. Você pode começar a digitar o nome (ou parte dele) para filtrar a lista. Na dúvida, escolha a mais parecida; dá para trocar depois.", "l-cat") +
+      '<select id="l-cat" required data-combo></select>' +
       rotulo("Vencimento", "Data em que o valor deve ser pago ou recebido. Se já foi pago, é a data combinada.", "l-venc") +
       '<input id="l-venc" type="date" value="' + hoje + '" required>' +
       '<label class="chk"><input type="checkbox" id="l-pago"><span id="l-pago-rot">Já foi pago</span>' + dica("Marque quando o dinheiro já saiu ou entrou. Assim o saldo da conta já é atualizado.") + "</label>" +
@@ -561,7 +645,7 @@
       '<div class="linha"><div>' + rotulo("Tipo", "", "e-tipo") + '<select id="e-tipo" name="tipo"><option value="saida"' + (l.tipo === "saida" ? " selected" : "") + '>Saída</option><option value="entrada"' + (l.tipo === "entrada" ? " selected" : "") + ">Entrada</option></select></div>" +
       "<div>" + rotulo("Valor (R$)", "", "e-valor") + '<input id="e-valor" name="valor" inputmode="decimal" value="' + esc(valorTxt(l)) + '" required></div></div>' +
       rotulo("Cliente ou fornecedor", "", "e-pessoa") + '<input id="e-pessoa" name="pessoa" value="' + esc(nomePessoa(l.pessoa_id)) + '"><div id="e-sug" class="sug"></div>' +
-      rotulo("Categoria", "", "e-cat") + '<select id="e-cat" name="cat" required>' + opcoesPlano(l.tipo, l.conta_plano_id) + "</select>" +
+      rotulo("Categoria", "", "e-cat") + '<select id="e-cat" name="cat" required data-combo>' + opcoesPlano(l.tipo, l.conta_plano_id) + "</select>" +
       '<div class="linha"><div>' + rotulo("Vencimento", "", "e-venc") + '<input id="e-venc" name="venc" type="date" value="' + esc(l.data_vencimento) + '" required></div>' +
       "<div>" + rotulo("Data da venda ou compra", "A competência: define o mês em que aparece no resultado.", "e-comp") + '<input id="e-comp" name="comp" type="date" value="' + esc(l.data_competencia) + '" required></div></div>' +
       '<div class="linha"><div>' + rotulo("Data do pagamento", "Deixe em branco se ainda não foi pago ou recebido.", "e-pag") + '<input id="e-pag" name="pag" type="date" value="' + esc(l.data_pagamento || "") + '"></div>' +
@@ -616,7 +700,7 @@
       '<p class="atalhos small">Atalhos: <button type="button" class="link" data-per="mes">este mês</button> · <button type="button" class="link" data-per="ant">mês passado</button> · <button type="button" class="link" data-per="ano">este ano</button> · <button type="button" class="link" data-per="tudo">tudo</button></p>' +
       '<div class="linha"><div>' + rotulo("Tipo", "", "q-tipo") + '<select id="q-tipo" name="tipo"><option value="">Entradas e saídas</option><option value="entrada"' + sel(p.tipo, "entrada") + '>Só entradas</option><option value="saida"' + sel(p.tipo, "saida") + ">Só saídas</option></select></div>" +
       "<div>" + rotulo("Situação", "", "q-st") + '<select id="q-st" name="status"><option value="todos">Todas</option><option value="pendente"' + sel(p.status, "pendente") + '>Em aberto (a pagar ou a receber)</option><option value="atrasado"' + sel(p.status, "atrasado") + '>Atrasados</option><option value="pago"' + sel(p.status, "pago") + ">Pagos ou recebidos</option></select></div>" +
-      "<div>" + rotulo("Categoria", "", "q-plano") + '<select id="q-plano" name="plano">' + opcoesPlano("", p.plano, { vazio: "Todas", incluirNeutro: true }) + "</select></div></div>" +
+      "<div>" + rotulo("Categoria", "", "q-plano") + '<select id="q-plano" name="plano" data-combo>' + opcoesPlano("", p.plano, { vazio: "Todas", incluirNeutro: true }) + "</select></div></div>" +
       '<div class="linha"><div>' + rotulo("Cliente ou fornecedor", "", "q-pes") + '<select id="q-pes" name="pessoa">' + opcoesPessoas(p.pessoa) + "</select></div>" +
       "<div>" + rotulo("Conta ou caixinha", "", "q-conta") + '<select id="q-conta" name="conta">' + opcoesContas(contasEscopo(false), p.conta, "Todas") + "</select></div>" +
       "<div>" + rotulo("Buscar", "Procura no número do pedido ou nota, nas observações, no nome e na categoria.", "q-busca") + '<input id="q-busca" name="busca" value="' + esc(p.busca) + '" placeholder="pedido, nota, observação…"></div></div>' +

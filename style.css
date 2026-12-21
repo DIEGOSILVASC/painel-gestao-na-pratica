@@ -215,3 +215,12 @@ dialog.fin-dlg::backdrop{background:rgba(29,29,27,.55)}
 @media (max-width:700px){.fin tr.atrasada td:first-child{box-shadow:none}.fin table.lista tr.atrasada{border-left:4px solid var(--f-red)}}
 nav.menu a.destaque{background:#990000;color:#fff;font-weight:700;margin-left:10px;border-bottom-color:#990000}nav.menu a.destaque:hover{background:#6E1C00}nav.menu a.destaque.ativo{background:#6E1C00;border-bottom-color:#fff}
 .fin .passo{margin-top:24px;padding-top:16px;border-top:2px solid #231F20}
+.fin .combo{position:relative}
+.fin .combo-in{width:100%}
+.fin .combo-lista{position:absolute;left:0;right:0;top:100%;z-index:50;margin:2px 0 0;padding:0;list-style:none;max-height:280px;overflow:auto;background:#fff;border:2px solid var(--f-ink);box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.fin .combo-grupo{padding:7px 12px 4px;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5c5c5c;background:#F6F6F6;position:sticky;top:0}
+.fin .combo-op{padding:9px 12px;cursor:pointer;border-left:4px solid transparent}
+.fin .combo-op.act,.fin .combo-op:hover{background:#F6F6F6;border-left-color:var(--f-red)}
+.fin .combo-vazio{padding:10px 12px;color:#5c5c5c}
+.fin .tb input[value=saida]:checked+span{background:#6E1C00;border-color:#6E1C00}
+dialog.fin-dlg .combo-lista{position:static;box-shadow:none;max-height:200px}
