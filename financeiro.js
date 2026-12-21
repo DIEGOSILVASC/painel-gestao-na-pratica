@@ -813,6 +813,7 @@
       h += "</tbody></table></div>";
     }
     h += '<h3 style="margin-top:20px">Nova conta</h3><form id="f-conta" class="form-cad">' + formConta(null) + '<div id="c-msg"></div><div class="acoes"><button class="btn" type="submit">Adicionar conta</button></div></form>';
+    if (d.contas.length) h += '<div class="passo"><p class="muted small">Cadastrou todas as contas? Siga para conferir as categorias.</p><a class="btn" href="#/financeiro/cadastros?aba=plano">Pronto, próximo passo: plano de contas →</a></div>';
     el.innerHTML = h;
     $("#f-conta", el).onsubmit = async function (ev) {
       ev.preventDefault();
@@ -861,6 +862,7 @@
     h += '<h3 style="margin-top:20px">Nova categoria</h3><form id="f-plano" class="form-cad"><div class="linha"><div>' + rotulo("Grupo", "O grupo define o bloco do resultado em que a categoria aparece.", "n-grupo") +
       '<select id="n-grupo" name="grupo">' + grupos.filter(function (g) { return por[g][0].bloco !== "neutro"; }).map(function (g) { return "<option>" + esc(g) + "</option>"; }).join("") + "</select></div>" +
       "<div>" + rotulo("Nome da categoria", "Comece com o prefixo do grupo, por exemplo “Adm - Brindes”.", "n-nome") + '<input id="n-nome" name="nome" maxlength="80" required></div></div><div id="n-msg"></div><div class="acoes"><button class="btn" type="submit">Adicionar categoria</button></div></form>';
+    h += '<div class="passo"><p class="muted small">Categorias conferidas? Pode começar a lançar.</p><a class="btn" href="#/financeiro/inicio">Pronto, ir para o início →</a></div>';
     el.innerHTML = h;
     $("#f-plano", el).onsubmit = async function (ev) {
       ev.preventDefault();
