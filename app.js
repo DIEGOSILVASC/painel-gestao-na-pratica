@@ -471,6 +471,15 @@
     if (filtro) q = q.eq("empresa_id", filtro);
     var r = await q;
     var tarefas = r.data || [], hoje = hojeISO();
+    var roteiro = null, anotacoes = [];
+    if (ehAdmin()) {
+      var rr = await db.from("roteiros").select("*").eq("chave", "primeiro_individual").maybeSingle();
+      roteiro = rr.data;
+      if (filtro) {
+        var an = await db.from("anotacoes_consultor").select("*").eq("empresa_id", filtro).order("created_at", { ascending: false });
+        anotacoes = an.data || [];
+      }
+    }
 
     var html = "<h1>Plano de ação</h1>";
     if (ehAdmin()) {
@@ -499,6 +508,28 @@
         '<div><label>Prazo</label><input id="t-prazo" type="date"></div></div>' +
         '<label>Descrição</label><textarea id="t-desc"></textarea>' +
         '<div style="margin-top:12px"><button class="btn" type="submit">Criar tarefa</button></div><div id="t-msg"></div></form></div>';
+
+      // Área do consultor: nada disto é renderizado para participantes, e o banco também bloqueia o acesso (RLS).
+      html += '<div class="card privado"><h3>Roteiro do atendimento individual <span class="etiqueta ruim">visível só para você</span></h3>' +
+        (roteiro
+          ? '<details><summary>Abrir o roteiro</summary><textarea id="rot-txt" class="grande">' + esc(roteiro.conteudo) + '</textarea>' +
+            '<div style="margin-top:10px"><button class="btn peq" id="rot-salvar" type="button">Salvar roteiro</button> <span id="rot-msg" class="small"></span></div></details>'
+          : '<p class="muted">Roteiro não encontrado.</p>') + "</div>";
+
+      html += '<div class="card privado"><h3>Anotações do consultor <span class="etiqueta ruim">visível só para você</span></h3>';
+      if (!filtro) {
+        html += '<p class="muted">Escolha uma empresa no filtro acima para ver e registrar as anotações dela.</p>';
+      } else {
+        html += '<form id="f-nota"><label>Nova anotação</label><textarea id="n-txt" required placeholder="O que foi dito no atendimento e não virou tarefa, obstáculos, temas para o próximo individual"></textarea>' +
+          '<div style="margin-top:10px"><button class="btn peq" type="submit">Adicionar anotação</button> <span id="n-msg" class="small"></span></div></form>';
+        if (!anotacoes.length) html += '<p class="muted small" style="margin-top:14px">Nenhuma anotação para esta empresa ainda.</p>';
+        anotacoes.forEach(function (n) {
+          var quando = new Date(n.created_at).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" });
+          html += '<div class="item"><div class="corpo"><div class="small muted">' + esc(quando) + '</div><div class="texto-livre">' + esc(n.texto) + '</div></div>' +
+            '<div><button class="btn sec peq" data-del-nota="' + esc(n.id) + '">Excluir</button></div></div>';
+        });
+      }
+      html += "</div>";
     }
     el.innerHTML = html;
 
@@ -530,6 +561,26 @@
       if (ins.error) return (document.getElementById("t-msg").innerHTML = aviso("erro", ins.error.message));
       rotear();
     };
+
+    var salvarRot = document.getElementById("rot-salvar");
+    if (salvarRot) salvarRot.onclick = async function () {
+      var u = await db.from("roteiros").update({ conteudo: document.getElementById("rot-txt").value, atualizado_em: new Date().toISOString() }).eq("id", roteiro.id);
+      document.getElementById("rot-msg").textContent = u.error ? "Erro ao salvar: " + u.error.message : "Roteiro salvo ✓";
+    };
+    var fn = document.getElementById("f-nota");
+    if (fn) fn.onsubmit = async function (ev) {
+      ev.preventDefault();
+      var ins2 = await db.from("anotacoes_consultor").insert({ empresa_id: filtro, texto: document.getElementById("n-txt").value.trim() });
+      if (ins2.error) return (document.getElementById("n-msg").textContent = "Erro: " + ins2.error.message);
+      rotear();
+    };
+    el.querySelectorAll("[data-del-nota]").forEach(function (b) {
+      b.onclick = async function () {
+        if (!confirm("Excluir esta anotação?")) return;
+        await db.from("anotacoes_consultor").delete().eq("id", b.getAttribute("data-del-nota"));
+        rotear();
+      };
+    });
   }
 
   // ---------- Empresas e usuários (administrador) ----------

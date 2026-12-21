@@ -81,3 +81,9 @@ fieldset.escala label.opc:has(input:checked){border-color:var(--red);background:
 fieldset.escala input{width:auto}
 .barra{display:inline-block;width:110px;height:8px;border-radius:99px;background:#e7e7e7;vertical-align:middle;overflow:hidden}
 .barra span{display:block;height:100%;background:var(--red)}
+
+/* Área privada do consultor */
+.card.privado{border-left:4px solid var(--red)}
+.card.privado summary{cursor:pointer;font-weight:600;margin:6px 0 10px}
+textarea.grande{min-height:420px;font-size:.9rem;line-height:1.5}
+.texto-livre{white-space:pre-wrap;overflow-wrap:anywhere}
