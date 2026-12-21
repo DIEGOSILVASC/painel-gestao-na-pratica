@@ -233,6 +233,8 @@
   }
 
   // ---- Plano de contas: nome padronizado e ordem ----
+  var SIGLAS = {};
+  ("epi iof inss fgts iss icms ipi iptu ipva irpj csll pis cofins cnpj cpf nf nfe nfs pj pf mei clt rh ti crm erp gps darf cnh pix ted doc gnre fap rat sst pcmso ltcat cipa").split(" ").forEach(function (x) { SIGLAS[x] = 1; });
   function prefixoDoGrupo(irmaos) {
     for (var i = 0; i < irmaos.length; i++) {
       var m = /^(.+?) - /.exec(irmaos[i].nome || "");
@@ -254,6 +256,7 @@
     t = t.replace(/^[\s\-–—:]+/, "");
     if (!t) return "";
     t = t.charAt(0).toLocaleUpperCase("pt-BR") + t.slice(1).toLocaleLowerCase("pt-BR");
+    t = t.split(/([^A-Za-zÀ-ÿ0-9]+)/).map(function (w) { return SIGLAS[w.toLowerCase()] ? w.toUpperCase() : w; }).join("");
     return prefixo ? prefixo + " - " + t : t;
   }
   function ehOutros(nome) {
