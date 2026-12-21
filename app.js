@@ -325,6 +325,50 @@
   }
 
   // ---------- Diagnóstico ----------
+  var NIVEIS = ["Não faço", "Faço de forma informal", "Faço com planilha ou sistema", "Faço e uso para decidir"];
+
+  function campoPergunta(q, valor, somenteLeitura) {
+    var dis = somenteLeitura ? " disabled" : "";
+    var t = q.tipo_resposta || "texto";
+    if (t === "escala") {
+      return '<fieldset class="escala" data-q="' + esc(q.id) + '" data-tipo="escala"' + dis + ">" +
+        NIVEIS.map(function (n, i) {
+          var v = String(i + 1);
+          return '<label class="opc"><input type="radio" name="r-' + esc(q.id) + '" value="' + v + '"' + (valor === v ? " checked" : "") + dis + "> " + esc(n) + "</label>";
+        }).join("") + "</fieldset>";
+    }
+    if (t === "escolha") {
+      var ops = Array.isArray(q.opcoes) ? q.opcoes : [];
+      return '<select data-q="' + esc(q.id) + '" data-tipo="escolha"' + dis + '><option value="">— selecione —</option>' +
+        ops.map(function (o) { return '<option value="' + esc(o) + '"' + (valor === o ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+    }
+    return '<textarea data-q="' + esc(q.id) + '" data-tipo="texto"' + (somenteLeitura ? " readonly" : "") + ">" + esc(valor || "") + "</textarea>";
+  }
+
+  function lerCampo(c) {
+    if (c.getAttribute("data-tipo") === "escala") {
+      var marcado = c.querySelector("input:checked");
+      return marcado ? marcado.value : "";
+    }
+    return (c.value || "").trim();
+  }
+
+  // Nota por bloco = média (1 a 4) das respostas em escala. Só o administrador vê.
+  function notasPorBloco(perguntas, respostas) {
+    var blocos = {}, ordem = [];
+    perguntas.forEach(function (q) {
+      if (q.tipo_resposta !== "escala") return;
+      if (!blocos[q.bloco]) { blocos[q.bloco] = { total: 0, soma: 0, resp: 0 }; ordem.push(q.bloco); }
+      blocos[q.bloco].total++;
+      var v = parseInt(respostas[q.id], 10);
+      if (v >= 1 && v <= 4) { blocos[q.bloco].soma += v; blocos[q.bloco].resp++; }
+    });
+    return ordem.map(function (nome) {
+      var b = blocos[nome];
+      return { bloco: nome, total: b.total, resp: b.resp, nota: b.resp ? b.soma / b.resp : null };
+    });
+  }
+
   async function vDiagnostico(el) {
     var perg = await db.from("diagnostico_perguntas").select("*").order("ordem");
     var perguntas = perg.data || [];
@@ -333,6 +377,7 @@
       var e = await db.from("empresas").select("id,nome").order("nome");
       empresas = e.data || [];
       empId = sessionStorage.getItem("diag_emp") || (empresas[0] && empresas[0].id) || null;
+      if (empId && !empresas.some(function (x) { return x.id === empId; })) empId = empresas[0] ? empresas[0].id : null;
     } else empId = S.empresa.id;
 
     var resp = empId ? await db.from("diagnostico_respostas").select("*").eq("empresa_id", empId) : { data: [] };
@@ -342,8 +387,21 @@
     var html = "<h1>Diagnóstico</h1>";
     if (ehAdmin()) {
       html += '<div class="card"><label>Empresa</label><select id="d-emp">' + opcoes(empresas, empId, function (x) { return x.nome; }) + "</select></div>";
+      var notas = notasPorBloco(perguntas, porPergunta);
+      if (notas.length) {
+        var comNota = notas.filter(function (n) { return n.nota !== null; }).sort(function (a, b) { return a.nota - b.nota; });
+        var prioridades = comNota.slice(0, 2).map(function (n) { return n.bloco; });
+        html += '<div class="card"><h3>Nota por bloco (1 a 4)</h3><p class="muted small">Média das respostas em escala. Os blocos mais baixos viram a pauta do primeiro individual.</p>' +
+          '<div class="tabela-rolagem"><table><thead><tr><th>Bloco</th><th>Nota</th><th>Respondidas</th><th></th></tr></thead><tbody>' +
+          notas.map(function (n) {
+            var pct = n.nota ? Math.round((n.nota / 4) * 100) : 0;
+            return "<tr><td>" + esc(n.bloco) + "</td><td>" + (n.nota !== null ? n.nota.toFixed(1).replace(".", ",") : "—") + "</td><td>" + n.resp + " de " + n.total + "</td><td>" +
+              '<div class="barra"><span style="width:' + pct + '%"></span></div>' +
+              (prioridades.indexOf(n.bloco) >= 0 && comNota.length > 1 ? ' <span class="etiqueta ruim">prioridade</span>' : "") + "</td></tr>";
+          }).join("") + "</tbody></table></div></div>";
+      }
     } else {
-      html += '<p class="muted">Responda com calma e sem números detalhados: o objetivo é entender a maturidade da gestão e definir prioridades. Você pode salvar e voltar depois.</p>';
+      html += '<p class="muted">Responda com calma e sem números detalhados: o objetivo é entender como a gestão funciona hoje e definir prioridades. Não há resposta certa ou errada. Você pode salvar e voltar depois.</p>';
     }
     if (!perguntas.length) {
       html += '<div class="card vazio">O questionário do diagnóstico será liberado antes do primeiro encontro individual.</div>';
@@ -352,7 +410,7 @@
       var blocoAtual = null;
       perguntas.forEach(function (q) {
         if (q.bloco !== blocoAtual) { html += '<div class="bloco-titulo">' + esc(q.bloco) + "</div>"; blocoAtual = q.bloco; }
-        html += "<label>" + esc(q.texto) + '</label><textarea data-q="' + esc(q.id) + '"' + (ehAdmin() ? " readonly" : "") + ">" + esc(porPergunta[q.id] || "") + "</textarea>";
+        html += "<label>" + esc(q.texto) + "</label>" + campoPergunta(q, porPergunta[q.id], ehAdmin());
       });
       if (!ehAdmin()) html += '<div style="margin-top:16px"><button class="btn" type="submit">Salvar respostas</button> <span id="d-msg" class="small"></span></div>';
       html += "</form>";
@@ -361,7 +419,9 @@
       html += '<div class="card"><h3>Adicionar pergunta</h3><form id="f-perg"><div class="linha">' +
         '<div><label>Bloco</label><input id="p-bloco" required placeholder="Ex.: Finanças"></div>' +
         '<div style="flex:3 1 300px"><label>Pergunta</label><input id="p-texto" required></div>' +
-        '<div class="fixo"><button class="btn" type="submit">Adicionar</button></div></div></form></div>';
+        '<div><label>Tipo de resposta</label><select id="p-tipo"><option value="escala">Escala de 4 níveis</option><option value="escolha">Escolha uma opção</option><option value="texto">Texto livre</option></select></div></div>' +
+        '<div id="p-ops-box" style="display:none"><label>Opções (uma por linha)</label><textarea id="p-ops"></textarea></div>' +
+        '<div style="margin-top:12px"><button class="btn" type="submit">Adicionar</button></div><div id="p-msg"></div></form></div>';
     }
     el.innerHTML = html;
 
@@ -371,22 +431,33 @@
     if (f && !ehAdmin()) f.onsubmit = async function (ev) {
       ev.preventDefault();
       var linhas = [];
-      f.querySelectorAll("textarea[data-q]").forEach(function (t) {
-        if (t.value.trim()) linhas.push({ empresa_id: empId, pergunta_id: t.getAttribute("data-q"), resposta: t.value.trim(), respondido_em: new Date().toISOString() });
+      f.querySelectorAll("[data-q]").forEach(function (c) {
+        var v = lerCampo(c);
+        if (v) linhas.push({ empresa_id: empId, pergunta_id: c.getAttribute("data-q"), resposta: v, respondido_em: new Date().toISOString() });
       });
       var m = document.getElementById("d-msg");
       if (!linhas.length) { m.textContent = "Nada para salvar."; return; }
       var up = await db.from("diagnostico_respostas").upsert(linhas, { onConflict: "empresa_id,pergunta_id" });
       m.textContent = up.error ? "Erro ao salvar: " + up.error.message : "Respostas salvas ✓";
     };
+    var tipoSel = document.getElementById("p-tipo");
+    if (tipoSel) tipoSel.onchange = function () {
+      document.getElementById("p-ops-box").style.display = tipoSel.value === "escolha" ? "block" : "none";
+    };
     var fp = document.getElementById("f-perg");
     if (fp) fp.onsubmit = async function (ev) {
       ev.preventDefault();
-      await db.from("diagnostico_perguntas").insert({
+      var tipo = tipoSel.value, ops = null;
+      if (tipo === "escolha") {
+        ops = document.getElementById("p-ops").value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+        if (ops.length < 2) return (document.getElementById("p-msg").innerHTML = aviso("erro", "Informe pelo menos 2 opções."));
+      }
+      var ins = await db.from("diagnostico_perguntas").insert({
         bloco: document.getElementById("p-bloco").value.trim(),
         texto: document.getElementById("p-texto").value.trim(),
-        ordem: perguntas.length + 1
+        tipo_resposta: tipo, opcoes: ops, ordem: perguntas.length + 1
       });
+      if (ins.error) return (document.getElementById("p-msg").innerHTML = aviso("erro", ins.error.message));
       rotear();
     };
   }

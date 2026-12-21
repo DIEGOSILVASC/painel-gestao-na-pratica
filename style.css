@@ -73,3 +73,11 @@ th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mu
 .bloco-titulo{margin:22px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--red);font-size:1rem;text-transform:uppercase;letter-spacing:.04em}
 
 @media(max-width:600px){h1{font-size:1.4rem}main{padding:18px 14px 50px}.card{padding:15px}}
+
+/* Diagnóstico: escala e barra de nota */
+fieldset.escala{border:0;padding:0;margin:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+fieldset.escala label.opc{display:flex;gap:8px;align-items:center;font-weight:500;margin:0;padding:9px 11px;border:1px solid #ccc;border-radius:9px;background:#fff;cursor:pointer}
+fieldset.escala label.opc:has(input:checked){border-color:var(--red);background:#fdf0f0}
+fieldset.escala input{width:auto}
+.barra{display:inline-block;width:110px;height:8px;border-radius:99px;background:#e7e7e7;vertical-align:middle;overflow:hidden}
+.barra span{display:block;height:100%;background:var(--red)}
