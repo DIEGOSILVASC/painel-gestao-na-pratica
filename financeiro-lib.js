@@ -214,7 +214,7 @@
     function soma(a, b, sinal) { return a.map(function (x, k) { return x + sinal * b[k]; }); }
     var blocos = { receita: [], variavel: [], fixo: [], patrimonial: [] };
     var totais = { receita: zeros(), variavel: zeros(), fixo: zeros(), patrimonial: zeros() };
-    plano.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (c) {
+    ordenarPlano(plano).forEach(function (c) {
       if (!blocos[c.bloco]) return;
       var vals = linhas[c.id];
       if (!vals && !p.mostrarVazias) return;
@@ -232,12 +232,52 @@
     };
   }
 
+  // ---- Plano de contas: nome padronizado e ordem ----
+  function prefixoDoGrupo(irmaos) {
+    for (var i = 0; i < irmaos.length; i++) {
+      var m = /^(.+?) - /.exec(irmaos[i].nome || "");
+      if (m) return m[1];
+    }
+    return "";
+  }
+  // Prefixo do grupo + " - " + resto só com a primeira letra maiúscula. Aceita o prefixo já digitado.
+  function nomeCategoria(digitado, irmaos) {
+    var prefixo = prefixoDoGrupo(irmaos);
+    var t = String(digitado || "").replace(/\s+/g, " ").trim();
+    if (prefixo) {
+      var np = normalizar(prefixo), nt = normalizar(t);
+      if (nt === np) t = "";
+      else if (nt.indexOf(np) === 0 && /[^a-z0-9]/.test(nt.charAt(np.length))) {
+        t = t.slice(prefixo.length).replace(/^[\s\-–—:]+/, "");
+      }
+    }
+    t = t.replace(/^[\s\-–—:]+/, "");
+    if (!t) return "";
+    t = t.charAt(0).toLocaleUpperCase("pt-BR") + t.slice(1).toLocaleLowerCase("pt-BR");
+    return prefixo ? prefixo + " - " + t : t;
+  }
+  function ehOutros(nome) {
+    var resto = String(nome || "").replace(/^.+? - /, "");
+    return /^outr[oa]s?\b/.test(normalizar(resto));
+  }
+  // Grupos na ordem original; dentro do grupo, ordem alfabética com "Outros" sempre por último.
+  function ordenarPlano(plano) {
+    var minimo = {};
+    plano.forEach(function (c) { if (minimo[c.grupo] === undefined || c.ordem < minimo[c.grupo]) minimo[c.grupo] = c.ordem; });
+    return plano.slice().sort(function (a, b) {
+      if (a.grupo !== b.grupo) return minimo[a.grupo] - minimo[b.grupo];
+      var oa = ehOutros(a.nome), ob = ehOutros(b.nome);
+      if (oa !== ob) return oa ? 1 : -1;
+      return String(a.nome).localeCompare(String(b.nome), "pt-BR", { sensitivity: "base" });
+    });
+  }
+
   var API = {
     parseValor: parseValor, numeroBR: numeroBR, moeda: moeda, emCentavos: emCentavos, paraBanco: paraBanco,
     dividirParcelas: dividirParcelas, somaMeses: somaMeses, somaDias: somaDias, primeiroDiaMes: primeiroDiaMes,
     ultimoDiaMes: ultimoDiaMes, dataBR: dataBR, diaMes: diaMes, normalizar: normalizar, semelhanca: semelhanca,
     sugerir: sugerir, realizado: realizado, statusDe: statusDe, gerarLancamentos: gerarLancamentos,
-    filtrar: filtrar, saldoPorConta: saldoPorConta, montarRelatorio: montarRelatorio, uuid: uuid
+    nomeCategoria: nomeCategoria, ordenarPlano: ordenarPlano, filtrar: filtrar, saldoPorConta: saldoPorConta, montarRelatorio: montarRelatorio, uuid: uuid
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else raiz.FinLib = API;

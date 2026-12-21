@@ -111,7 +111,7 @@
   function opcoesPlano(tipo, atual, opts) {
     opts = opts || {};
     var grupos = [], porGrupo = {};
-    F.dados.plano.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (c) {
+    L.ordenarPlano(F.dados.plano).forEach(function (c) {
       var visivel = c.id === atual || (c.ativa && (opts.incluirNeutro || c.bloco !== "neutro") &&
         (!tipo || c.sentido === "ambos" || c.sentido === tipo));
       if (!visivel) return;
@@ -848,7 +848,7 @@
 
   function cadPlano(el) {
     var d = F.dados, grupos = [], por = {};
-    d.plano.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (c) { if (!por[c.grupo]) { por[c.grupo] = []; grupos.push(c.grupo); } por[c.grupo].push(c); });
+    L.ordenarPlano(d.plano).forEach(function (c) { if (!por[c.grupo]) { por[c.grupo] = []; grupos.push(c.grupo); } por[c.grupo].push(c); });
     var h = '<p class="muted small">É a lista de categorias dos lançamentos. O bloco de cada categoria define onde ela aparece na escada do resultado. Você pode renomear e inativar; para mudar o bloco, fale com a OTIMIZE.</p>';
     grupos.forEach(function (g) {
       var bloco = por[g][0].bloco;
@@ -861,12 +861,14 @@
     });
     h += '<h3 style="margin-top:20px">Nova categoria</h3><form id="f-plano" class="form-cad"><div class="linha"><div>' + rotulo("Grupo", "O grupo define o bloco do resultado em que a categoria aparece.", "n-grupo") +
       '<select id="n-grupo" name="grupo">' + grupos.filter(function (g) { return por[g][0].bloco !== "neutro"; }).map(function (g) { return "<option>" + esc(g) + "</option>"; }).join("") + "</select></div>" +
-      "<div>" + rotulo("Nome da categoria", "Comece com o prefixo do grupo, por exemplo “Adm - Brindes”.", "n-nome") + '<input id="n-nome" name="nome" maxlength="80" required></div></div><div id="n-msg"></div><div class="acoes"><button class="btn" type="submit">Adicionar categoria</button></div></form>';
+      "<div>" + rotulo("Nome da categoria", "Pode digitar do seu jeito: o prefixo do grupo (por exemplo “Adm - ”) é colocado automaticamente.", "n-nome") + '<input id="n-nome" name="nome" maxlength="80" required></div></div><div id="n-msg"></div><div class="acoes"><button class="btn" type="submit">Adicionar categoria</button></div></form>';
     h += '<div class="passo"><p class="muted small">Categorias conferidas? Pode começar a lançar.</p><a class="btn" href="#/financeiro/inicio">Pronto, ir para o início →</a></div>';
     el.innerHTML = h;
     $("#f-plano", el).onsubmit = async function (ev) {
       ev.preventDefault();
       var g = ev.target.elements.grupo.value, nome = ev.target.elements.nome.value.trim(), msg = $("#n-msg", el);
+      if (!nome) return (msg.innerHTML = aviso("erro", "Dê um nome para a categoria."));
+      nome = L.nomeCategoria(nome, por[g]);
       if (!nome) return (msg.innerHTML = aviso("erro", "Dê um nome para a categoria."));
       var modelo = por[g][0], ordem = Math.max.apply(null, por[g].map(function (c) { return c.ordem; })) + 1;
       var ins = await db.from("plano_contas").insert({ empresa_id: F.empId, bloco: modelo.bloco, grupo: g, nome: nome, sentido: modelo.sentido, ordem: ordem }).select().single();
@@ -877,7 +879,8 @@
       b.onclick = function () {
         var c = d.planoPorId[b.getAttribute("data-ren")];
         dialogo("Renomear categoria", rotulo("Novo nome", "", "rn-nome") + '<input id="rn-nome" name="nome" maxlength="80" required value="' + esc(c.nome) + '">', "Salvar", async function (form) {
-          var nome = form.elements.nome.value.trim(); if (!nome) return "Dê um nome para a categoria.";
+          var outros = d.plano.filter(function (x) { return x.grupo === c.grupo && x.id !== c.id; });
+          var nome = L.nomeCategoria(form.elements.nome.value, outros.length ? outros : [c]); if (!nome) return "Dê um nome para a categoria.";
           var u = await db.from("plano_contas").update({ nome: nome }).eq("id", c.id);
           if (u.error) return erroBanco(u.error);
           c.nome = nome;
