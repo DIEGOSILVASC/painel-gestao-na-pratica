@@ -104,6 +104,7 @@
     });
     return mapa;
   }
+  function ehFixa(c) { return c.bloco === "variavel" && L.normalizar(c.nome) === L.normalizar("VAR - Mercadoria"); }
   function contaMercadoria() {
     var alvo = L.normalizar("VAR - Mercadoria");
     return F.dados.plano.filter(function (c) { return c.ativa && c.bloco === "variavel" && L.normalizar(c.nome) === alvo; })[0] || null;
@@ -1115,8 +1116,9 @@
       var bloco = por[g][0].bloco;
       h += '<h4 class="grupo-tit">' + esc(g) + ' <span class="est">' + esc(BLOCO_ROTULO[bloco]) + "</span></h4><ul class=\"cats\">";
       por[g].forEach(function (c) {
-        h += "<li" + (c.ativa ? "" : ' class="inativa"') + "><span>" + esc(c.nome) + (c.ativa ? "" : ' <span class="est">inativa</span>') + '</span><span><button class="btn sec peq" data-ren="' + esc(c.id) + '">Renomear</button> ' +
-          (c.bloco === "neutro" ? "" : '<button class="btn sec peq" data-at="' + esc(c.id) + '">' + (c.ativa ? "Inativar" : "Reativar") + "</button>") + "</span></li>";
+        h += "<li" + (c.ativa ? "" : ' class="inativa"') + "><span>" + esc(c.nome) + (c.ativa ? "" : ' <span class="est">inativa</span>') + '</span><span>' + (ehFixa(c) ? '<span class="est">fixa</span>' + dica("Esta categoria é a base do cálculo do CMV e não pode ser renomeada nem inativada. Para controle de estoque mais detalhado, a empresa precisa de outro sistema.") :
+          '<button class="btn sec peq" data-ren="' + esc(c.id) + '">Renomear</button> ' +
+          (c.bloco === "neutro" ? "" : '<button class="btn sec peq" data-at="' + esc(c.id) + '">' + (c.ativa ? "Inativar" : "Reativar") + "</button>")) + "</span></li>";
       });
       h += "</ul>";
     });
