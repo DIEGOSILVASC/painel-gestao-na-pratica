@@ -772,23 +772,38 @@
     var rel = L.montarRelatorio({ lancs: ls, plano: d.plano, ano: ano, hoje: hoje, modo: modo, saldoInicialBase: saldoBase });
     var campo = modo === "caixa" ? "data_pagamento" : "data_competencia";
     var linhas = [], contador = 0;
+    var visao = ["av", "ah"].indexOf(params.get("v")) >= 0 ? params.get("v") : "valor";
+    var recs = rel.totais.receita, recAno0 = recs.reduce(function (a, b) { return a + b; }, 0);
+    function pctTxt(x, sinal) { var t = Math.abs(x).toFixed(1).replace(".", ",") + "%"; return x < 0 ? '<span class="neg">−' + t + "</span>" : (sinal && x > 0 ? "+" : "") + t; }
+    // AV = cada valor como % da receita do mesmo mês; AH = variação % sobre o mês anterior.
+    function celVis(valores, k) {
+      var v = valores[k];
+      if (visao === "av") return !recs[k] || v === 0 ? '<span class="zero">–</span>' : pctTxt(v / recs[k] * 100, false);
+      if (k === 0 || valores[k - 1] === 0 || (v === 0 && valores[k - 1] === 0)) return '<span class="zero">–</span>';
+      return pctTxt((v - valores[k - 1]) / Math.abs(valores[k - 1]) * 100, true);
+    }
+    function totVis(valores) {
+      if (visao === "av") { var t = totalAno(valores); return !recAno0 || t === 0 ? '<span class="zero">–</span>' : pctTxt(t / recAno0 * 100, false); }
+      return '<span class="zero">–</span>';
+    }
     function totalAno(v) { return v.reduce(function (a, b) { return a + b; }, 0); }
     function cab(id, pai, nivel, titulo, valores, opts) {
       opts = opts || {};
       var filhos = opts.filhos ? ' class="abre" data-abre="' + id + '"' : "";
       return '<tr class="n' + nivel + (opts.destaque ? " destaque" : "") + (opts.resultado ? " resultado" : "") + '" data-id="' + id + '" data-pai="' + (pai || "") + '"' + (pai ? " hidden" : "") + "><th" + filhos + ">" +
         (opts.filhos ? '<span class="seta">▸</span> ' : "") + esc(titulo) + "</th>" +
-        valores.map(function (v) { return '<td class="num">' + (opts.pct ? (v === null ? '<span class="zero">–</span>' : v.toFixed(1).replace(".", ",") + "%") : celula(v)) + "</td>"; }).join("") +
-        '<td class="num tot">' + (opts.pct ? (opts.pctAno === null ? '<span class="zero">–</span>' : opts.pctAno.toFixed(1).replace(".", ",") + "%") : celula(totalAno(valores))) + "</td></tr>";
+        valores.map(function (v, k) { return '<td class="num">' + (opts.pct ? (v === null ? '<span class="zero">–</span>' : v.toFixed(1).replace(".", ",") + "%") : visao === "valor" ? celula(v) : celVis(valores, k)) + "</td>"; }).join("") +
+        '<td class="num tot">' + (opts.pct ? (opts.pctAno === null ? '<span class="zero">–</span>' : opts.pctAno.toFixed(1).replace(".", ",") + "%") : visao === "valor" ? celula(totalAno(valores)) : totVis(valores)) + "</td></tr>";
     }
     function linhaCat(id, pai, nivel, item) {
       var cel = item.valores.map(function (v, m) {
+        if (visao !== "valor") return '<td class="num">' + celVis(item.valores, m) + "</td>";
         if (v === 0) return '<td class="num"><span class="zero">–</span></td>';
         var de = ano + "-" + String(m + 1).padStart(2, "0") + "-01";
         var q = "campo=" + campo + "&de=" + de + "&ate=" + L.ultimoDiaMes(de) + "&plano=" + item.conta.id + (modo === "caixa" ? "&status=pago" : "");
         return '<td class="num"><a href="#/financeiro/lancamentos?' + q + '">' + nNeg(v) + "</a></td>";
       }).join("");
-      return '<tr class="n' + nivel + '" data-id="' + id + '" data-pai="' + pai + '" hidden><th>' + esc(item.conta.nome) + "</th>" + cel + '<td class="num tot">' + celula(totalAno(item.valores)) + "</td></tr>";
+      return '<tr class="n' + nivel + '" data-id="' + id + '" data-pai="' + pai + '" hidden><th>' + esc(item.conta.nome) + "</th>" + cel + '<td class="num tot">' + (visao === "valor" ? celula(totalAno(item.valores)) : totVis(item.valores)) + "</td></tr>";
     }
     function bloco(chave, titulo, prefixo) {
       var itens = rel.blocos[chave], id = "b" + (++contador);
@@ -811,29 +826,32 @@
     linhas.push(cab("mc", "", 0, "= Margem de contribuição", rel.margem, { resultado: true }));
     var pct = rel.margem.map(function (v, k) { return rel.totais.receita[k] ? v / rel.totais.receita[k] * 100 : null; });
     var recAno = totalAno(rel.totais.receita);
-    linhas.push(cab("mcp", "", 0, "Margem de contribuição (% da receita)" , pct, { pct: true, pctAno: recAno ? totalAno(rel.margem) / recAno * 100 : null }));
+    if (visao === "valor") linhas.push(cab("mcp", "", 0, "Margem de contribuição (% da receita)" , pct, { pct: true, pctAno: recAno ? totalAno(rel.margem) / recAno * 100 : null }));
     bloco("fixo", "Gastos fixos", "(−) ");
     linhas.push(cab("ro", "", 0, "= Resultado operacional", rel.operacional, { resultado: true }));
     linhas.push('<tr class="sep"><th colspan="14">Fora do resultado</th></tr>');
     bloco("patrimonial", "Retiradas e variações patrimoniais", "");
     if (modo === "caixa") {
       linhas.push(cab("vc", "", 0, "Variação do caixa no mês", rel.variacao, { destaque: true }));
-      linhas.push('<tr class="n0"><th>Saldo no início do ano</th><td class="num">' + nNeg(rel.saldoInicial) + '</td><td colspan="12"></td></tr>');
-      linhas.push('<tr class="n0 resultado"><th>Saldo no fim do mês</th>' + rel.saldoFinal.map(function (v) { return '<td class="num">' + nNeg(v) + "</td>"; }).join("") + "<td></td></tr>");
+      if (visao === "valor") linhas.push('<tr class="n0"><th>Saldo no início do ano</th><td class="num">' + nNeg(rel.saldoInicial) + '</td><td colspan="12"></td></tr>');
+      if (visao === "valor") linhas.push('<tr class="n0 resultado"><th>Saldo no fim do mês</th>' + rel.saldoFinal.map(function (v) { return '<td class="num">' + nNeg(v) + "</td>"; }).join("") + "<td></td></tr>");
     }
     var tem = ls.some(function (l) { return (l[campo] || "").slice(0, 4) === String(ano); });
     var tit = modo === "caixa" ? "Fluxo de caixa" : "Resultado";
     el.innerHTML =
-      '<div class="card"><div class="abas2"><a href="#/financeiro/resultado?ano=' + ano + '"' + (modo === "resultado" ? ' class="ativa"' : "") + '>Resultado (competência)</a><a href="#/financeiro/resultado?modo=caixa&ano=' + ano + '"' + (modo === "caixa" ? ' class="ativa"' : "") + ">Fluxo de caixa (pagamento)</a></div>" +
+      '<div class="card"><div class="abas2"><a href="#/financeiro/resultado?ano=' + ano + (visao === "valor" ? "" : "&v=" + visao) + '"' + (modo === "resultado" ? ' class="ativa"' : "") + '>Resultado (competência)</a><a href="#/financeiro/resultado?modo=caixa&ano=' + ano + (visao === "valor" ? "" : "&v=" + visao) + '"' + (modo === "caixa" ? ' class="ativa"' : "") + ">Fluxo de caixa (pagamento)</a></div>" +
       '<div class="linha"><div class="fixo"><label for="r-ano">Ano</label><select id="r-ano">' + listaAnos.map(function (a) { return "<option" + (+a === ano ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select></div></div>" +
+      '<label>O que mostrar' + dica("Valores: os números em reais. AV (análise vertical): cada linha como % da receita do mesmo mês, para ver o peso de cada gasto. AH (análise horizontal): quanto cada linha subiu ou caiu em % em relação ao mês anterior.") + '</label><div class="presets">' + [["valor", "Valores (R$)"], ["av", "AV · % da receita"], ["ah", "AH · variação sobre o mês anterior"]].map(function (o) {
+        return '<a href="#/financeiro/resultado?' + (modo === "caixa" ? "modo=caixa&" : "") + "ano=" + ano + (o[0] === "valor" ? "" : "&v=" + o[0]) + '"' + (o[0] === visao ? ' class="ativa"' : "") + ">" + o[1] + "</a>";
+      }).join("") + "</div>" +
       '<p class="small muted">' + (modo === "caixa"
         ? "Mostra o que de fato entrou e saiu em cada mês, pela data do pagamento, incluindo os itens patrimoniais (empréstimos, retiradas de sócios etc.)."
         : "Cada valor entra no mês da venda ou da compra (competência), não no mês do pagamento. É assim que se enxerga se a empresa deu lucro.") +
       dica("Toque no nome de uma linha para abrir as categorias. Toque em um valor para ver os lançamentos que o formam.") + "</p></div>" +
       '<div class="card">' + (tem ? '<div class="tabela-rolagem"><table class="escada"><thead><tr><th>' + tit + " " + ano + "</th>" + MESES.map(function (m) { return '<th class="num">' + m + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + linhas.join("") + "</tbody></table></div>" +
-        '<p class="small muted">Transferências entre contas não entram nesta tabela. Gastos aparecem como valores positivos e são subtraídos na escada; receitas financeiras reduzem os gastos fixos.</p>'
+        '<p class="small muted">Transferências entre contas não entram nesta tabela. Gastos aparecem como valores positivos e são subtraídos na escada; receitas financeiras reduzem os gastos fixos.' + (visao === "av" ? " AV: cada linha dividida pela receita do mesmo mês." : visao === "ah" ? " AH: variação sobre o mês anterior; o primeiro mês com valor e os meses após um mês zerado ficam sem comparação (–)." : "") + '</p>'
         : '<div class="vazio">Ainda não há lançamentos neste ano.</div>') + "</div>";
-    $("#r-ano", el).onchange = function () { location.hash = "#/financeiro/resultado?" + (modo === "caixa" ? "modo=caixa&" : "") + "ano=" + this.value; };
+    $("#r-ano", el).onchange = function () { location.hash = "#/financeiro/resultado?" + (modo === "caixa" ? "modo=caixa&" : "") + "ano=" + this.value + (visao === "valor" ? "" : "&v=" + visao); };
     $$("th[data-abre]", el).forEach(function (th) {
       th.onclick = function () {
         var id = th.getAttribute("data-abre"), tr = th.parentNode, aberto = tr.classList.toggle("aberto");
