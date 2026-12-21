@@ -129,7 +129,7 @@
   }
 
   // ---------- estrutura e rotas ----------
-  var ROTAS_PART = [["inicio", "Início"], ["calendario", "Calendário"], ["modulos", "Módulos"], ["diagnostico", "Diagnóstico"], ["plano", "Plano de ação"]];
+  var ROTAS_PART = [["inicio", "Início"], ["calendario", "Calendário"], ["modulos", "Módulos"], ["diagnostico", "Diagnóstico"], ["plano", "Plano de ação"], ["financeiro", "Financeiro"]];
   var ROTAS_ADMIN = ROTAS_PART.concat([["empresas", "Empresas e usuários"], ["resumo", "Resumo da turma"]]);
 
   function moldura(rotaAtual) {
@@ -155,11 +155,18 @@
     var el = moldura(rota === "modulo" ? "modulos" : rota);
     el.innerHTML = '<p class="muted">Carregando…</p>';
     try {
-      var telas = { inicio: vInicio, calendario: vCalendario, modulos: vModulos, modulo: vModulo, diagnostico: vDiagnostico, plano: vPlano, empresas: vEmpresas, resumo: vResumo };
+      var telas = { inicio: vInicio, calendario: vCalendario, modulos: vModulos, modulo: vModulo, diagnostico: vDiagnostico, plano: vPlano, financeiro: vFinanceiro, empresas: vEmpresas, resumo: vResumo };
       await telas[rota](el, arg);
     } catch (e) {
       el.innerHTML = aviso("erro", "Algo deu errado ao carregar esta tela. Atualize a página e tente de novo. (" + (e && e.message ? e.message : e) + ")");
     }
+  }
+
+  // ---------- Financeiro (mini ERP): telas em financeiro.js ----------
+  window.PainelApp = { db: db, S: S, esc: esc, aviso: aviso, opcoes: opcoes, hojeISO: hojeISO, ehAdmin: ehAdmin };
+  async function vFinanceiro(el, arg) {
+    if (!window.PainelFinanceiro) { el.innerHTML = aviso("erro", "O módulo financeiro não carregou. Atualize a página."); return; }
+    await window.PainelFinanceiro.montar(el, arg);
   }
 
   // ---------- Início ----------
