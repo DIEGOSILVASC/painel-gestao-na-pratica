@@ -248,7 +248,7 @@
   function vInicio(el) {
     var d = F.dados, hoje = A.hojeISO(), ls = lancsEscopo(), ctx = contexto();
     if (!d.contas.length) {
-      el.innerHTML = '<div class="card"><h2>Vamos começar?</h2><p>Para lançar pagamentos e recebimentos, primeiro cadastre as contas onde o dinheiro entra e sai: banco, caixinha (dinheiro em espécie) ou cartão.</p>' +
+      el.innerHTML = '<div class="card"><h2>Vamos começar?</h2><p>Para lançar pagamentos e recebimentos, primeiro cadastre as contas onde o dinheiro entra e sai: banco ou caixinha (dinheiro em espécie). Cartão não é conta: é só a forma de pagar ou receber.</p>' +
         '<a class="btn" href="#/financeiro/cadastros?aba=contas">Cadastrar minhas contas</a></div>';
       return;
     }
@@ -780,7 +780,7 @@
     ({ contas: cadContas, plano: cadPlano, pessoas: cadPessoas, unidades: cadUnidades })[aba](c);
   }
 
-  var TIPOS_CONTA = { banco: "Banco", caixinha: "Caixinha (dinheiro)", cartao: "Cartão", outro: "Outro" };
+  var TIPOS_CONTA = { banco: "Conta bancária", caixinha: "Caixinha (dinheiro em espécie)" };
   function formConta(c) {
     var d = F.dados, multi = d.unidades.length > 1;
     return rotulo("Nome da conta", "Por exemplo: Banco do Brasil, Sicoob, Caixinha da loja.", "c-nome") + '<input id="c-nome" name="nome" maxlength="60" required value="' + esc(c ? c.nome : "") + '">' +
