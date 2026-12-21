@@ -129,7 +129,7 @@
   }
 
   // ---------- estrutura e rotas ----------
-  var ROTAS_PART = [["inicio", "Início"], ["calendario", "Calendário"], ["modulos", "Módulos"], ["diagnostico", "Diagnóstico"], ["plano", "Plano de ação"], ["financeiro", "Financeiro"]];
+  var ROTAS_PART = [["inicio", "Início"], ["calendario", "Calendário"], ["modulos", "Módulos"], ["diagnostico", "Diagnóstico"], ["plano", "Plano de ação"], ["financeiro", "OTIMIZE Controle"]];
   var ROTAS_ADMIN = ROTAS_PART.concat([["empresas", "Empresas e usuários"], ["resumo", "Resumo da turma"]]);
 
   function moldura(rotaAtual) {
@@ -140,7 +140,7 @@
       '<span class="grow"></span><span class="quem">' + quem + '</span><button class="btn sec peq" id="sair">Sair</button></div></header>' +
       '<nav class="menu"><div class="inner">' +
       rotas.map(function (r) {
-        return '<a href="#/' + r[0] + '" class="' + (r[0] === rotaAtual ? "ativo" : "") + '">' + r[1] + "</a>";
+        return '<a href="#/' + r[0] + '" class="' + (r[0] === rotaAtual ? "ativo " : "") + (r[0] === "financeiro" ? "destaque" : "") + '">' + r[1] + "</a>";
       }).join("") + "</div></nav><main id=\"conteudo\"></main>";
     document.getElementById("sair").onclick = sair;
     return document.getElementById("conteudo");

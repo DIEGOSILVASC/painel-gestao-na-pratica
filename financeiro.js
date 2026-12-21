@@ -206,7 +206,7 @@
       empresas = er.data || [];
       empId = ler("fin_emp");
       if (!empresas.some(function (e) { return e.id === empId; })) empId = empresas[0] ? empresas[0].id : null;
-      if (!empId) { el.innerHTML = '<div class="fin"><h1>Financeiro</h1>' + aviso("erro", "Cadastre uma empresa em “Empresas e usuários” para usar o financeiro.") + "</div>"; return; }
+      if (!empId) { el.innerHTML = '<div class="fin"><h1>OTIMIZE Controle</h1>' + aviso("erro", "Cadastre uma empresa em “Empresas e usuários” para usar o OTIMIZE Controle.") + "</div>"; return; }
     } else {
       empId = A.S.empresa && A.S.empresa.id;
     }
@@ -219,7 +219,7 @@
     var salvaU = ler("fin_un_" + empId);
     F.unidadeId = d.unidades.some(function (u) { return u.id === salvaU; }) ? salvaU : "";
 
-    var topo = '<h1>Financeiro</h1><div class="fin-barra">';
+    var topo = '<h1>OTIMIZE Controle</h1><div class="fin-barra">';
     if (A.ehAdmin()) {
       topo += '<div><label for="fin-emp">Empresa</label><select id="fin-emp">' +
         empresas.map(function (e) { return '<option value="' + esc(e.id) + '"' + (e.id === empId ? " selected" : "") + ">" + esc(e.nome) + "</option>"; }).join("") + "</select></div>";
