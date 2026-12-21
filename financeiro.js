@@ -615,23 +615,69 @@
   function atualizarLocal(id, campos) {
     F.dados.lancs.forEach(function (l) { if (l.id === id) Object.assign(l, campos); });
   }
+  function planoPorNome(nome) {
+    var alvo = L.normalizar(nome);
+    return F.dados.plano.filter(function (c) { return c.ativa && L.normalizar(c.nome) === alvo; })[0] || null;
+  }
+  // Diferença entre o valor lançado e o valor realmente pago/recebido: vira um lançamento extra em Fin.
+  function difBaixa(l, valorPagoCent) {
+    var orig = L.emCentavos(l.valor), dif = valorPagoCent - orig;
+    if (!dif) return null;
+    var entrada = l.tipo === "entrada", maisQueOrig = dif > 0;
+    // Paguei a mais ou recebi a menos = custo (Juros e IOF); paguei a menos ou recebi a mais = ganho (Receitas financeiras).
+    var custo = entrada ? !maisQueOrig : maisQueOrig;
+    var cat = planoPorNome(custo ? "Fin - Juros e IOF" : "Fin - Receitas financeiras");
+    return { valorCent: Math.abs(dif), tipo: custo ? "saida" : "entrada", cat: cat, nomeCat: custo ? "Fin - Juros e IOF" : "Fin - Receitas financeiras", custo: custo };
+  }
   function dlgBaixa(l) {
     var cs = contasDaUnidade(l.unidade_id), ultima = lerLocal("fin_ultima_conta_" + F.empId);
-    var entrada = l.tipo === "entrada";
+    var entrada = l.tipo === "entrada", orig = L.emCentavos(l.valor);
     if (!cs.length) return alert("Não há conta ou caixinha ativa para este CNPJ. Cadastre uma em Cadastros.");
-    dialogo(entrada ? "Registrar recebimento" : "Registrar pagamento",
-      '<p>' + esc(nomePessoa(l.pessoa_id) || nomePlano(l.conta_plano_id)) + " · " + L.moeda(L.emCentavos(l.valor)) + " · vencimento " + L.dataBR(l.data_vencimento) + "</p>" +
+    var dlg = dialogo(entrada ? "Registrar recebimento" : "Registrar pagamento",
+      '<p>' + esc(nomePessoa(l.pessoa_id) || nomePlano(l.conta_plano_id)) + " · " + L.moeda(orig) + " · vencimento " + L.dataBR(l.data_vencimento) + "</p>" +
       rotulo(entrada ? "Data do recebimento" : "Data do pagamento", "Dia em que o dinheiro " + (entrada ? "entrou" : "saiu") + ".", "b-data") + '<input id="b-data" type="date" name="data" value="' + A.hojeISO() + '" required>' +
       rotulo("Conta ou caixinha", "", "b-conta") + '<select id="b-conta" name="conta">' + opcoesContas(cs, cs.some(function (c) { return c.id === ultima; }) ? ultima : cs[0].id) + "</select>" +
-      '<p class="small muted">Se pagou com juros ou multa, registre a diferença como outro lançamento (categoria “Fin - Juros e IOF”).</p>',
+      '<label class="chk"><input type="checkbox" id="b-dif" name="dif"> ' + (entrada ? "Recebi um valor diferente do lançado" : "Paguei um valor diferente do lançado") +
+      dica("Marque se houve juros, multa ou desconto. A diferença é lançada automaticamente na categoria Fin - Juros e IOF (quando é custo) ou Fin - Receitas financeiras (quando é ganho), na mesma data e conta.") + "</label>" +
+      '<div id="b-difbox" hidden>' + rotulo(entrada ? "Valor realmente recebido (R$)" : "Valor realmente pago (R$)", "Digite o total que " + (entrada ? "entrou" : "saiu") + " da conta, por exemplo 1.500,00.", "b-val") +
+      '<input id="b-val" name="valorpago" inputmode="decimal" value="' + esc(L.numeroBR(orig)) + '"><div id="b-prev" class="msg"></div></div>',
       "Confirmar", async function (form) {
         var data = form.elements.data.value, conta = form.elements.conta.value;
         if (!data || !conta) return "Informe a data e a conta.";
+        var extra = null;
+        if (form.elements.dif.checked) {
+          var vp = L.parseValor(form.elements.valorpago.value);
+          if (isNaN(vp) || vp <= 0) return "Digite o valor realmente " + (entrada ? "recebido" : "pago") + ", por exemplo 1.500,00.";
+          extra = difBaixa(l, vp);
+          if (extra && !extra.cat) return "A categoria “" + extra.nomeCat + "” não está ativa no plano de contas. Ative ou crie em Cadastros e tente de novo.";
+        }
         var r = await db.from("lancamentos").update({ data_pagamento: data, conta_financeira_id: conta }).eq("id", l.id);
         if (r.error) return erroBanco(r.error);
         atualizarLocal(l.id, { data_pagamento: data, conta_financeira_id: conta });
         guardarLocal("fin_ultima_conta_" + F.empId, conta);
+        if (extra) {
+          var linhas = L.gerarLancamentos({
+            empresaId: F.empId, unidadeId: l.unidade_id, tipo: extra.tipo, valorCent: extra.valorCent, pessoaId: l.pessoa_id, planoId: extra.cat.id,
+            bloco: extra.cat.bloco, vencimento: data, competencia: data, pagamento: data, contaId: conta,
+            obs: "Diferença do " + (entrada ? "recebimento" : "pagamento") + " de " + (nomePessoa(l.pessoa_id) || nomePlano(l.conta_plano_id)) + " (lançado " + L.moeda(orig) + ")", doc: l.documento || "", modo: "unico", n: 1, valorBase: "total"
+          });
+          var r2 = await db.from("lancamentos").insert(linhas).select();
+          if (r2.error) return "O " + (entrada ? "recebimento" : "pagamento") + " foi registrado, mas a diferença não: " + erroBanco(r2.error) + " Lance a diferença à mão em Novo lançamento.";
+          r2.data.forEach(function (x) { F.dados.lancs.push(x); });
+        }
       });
+    var chk = $("#b-dif", dlg), box = $("#b-difbox", dlg), val = $("#b-val", dlg), prev = $("#b-prev", dlg);
+    function atualizarPrev() {
+      var vp = L.parseValor(val.value), dataTxt = L.dataBR($("#b-data", dlg).value || A.hojeISO());
+      if (isNaN(vp) || vp <= 0) { prev.className = "msg"; prev.innerHTML = ""; return; }
+      var x = difBaixa(l, vp);
+      if (!x) { prev.className = "msg"; prev.innerHTML = "Mesmo valor do lançamento: nada a registrar."; return; }
+      prev.className = "msg ok";
+      prev.innerHTML = "Será criado mais um lançamento: <b>" + (x.tipo === "saida" ? "saída" : "entrada") + " de " + L.moeda(x.valorCent) + "</b> em <b>" + esc(x.nomeCat) + "</b>, em " + dataTxt + ", na mesma conta. " +
+        "Total que " + (entrada ? "entra na" : "sai da") + " conta: <b>" + L.moeda(vp) + "</b>." + (x.cat ? "" : " <b>Atenção:</b> essa categoria não está ativa no plano de contas.");
+    }
+    chk.onchange = function () { box.hidden = !chk.checked; if (chk.checked) { val.focus(); val.select(); atualizarPrev(); } };
+    val.oninput = atualizarPrev; $("#b-data", dlg).onchange = atualizarPrev;
   }
   function dlgReabrir(l) {
     dialogo("Reabrir lançamento", "<p>O lançamento volta para “em aberto” e a data de pagamento é apagada. O saldo da conta é refeito.</p>", "Reabrir", async function () {
