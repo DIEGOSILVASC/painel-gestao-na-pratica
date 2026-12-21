@@ -642,7 +642,7 @@
       '<div id="b-difbox" hidden>' + rotulo(entrada ? "Valor realmente recebido (R$)" : "Valor realmente pago (R$)", "Digite o total que " + (entrada ? "entrou" : "saiu") + " da conta, por exemplo 1.500,00.", "b-val") +
       '<input id="b-val" name="valorpago" inputmode="decimal" value="' + esc(L.numeroBR(orig)) + '"><div id="b-modobox" hidden><p class="rot">O que aconteceu com a diferença?</p>' +
       '<label class="chk"><input type="radio" name="modo" value="desconto"> Foi desconto: o restante não será mais ' + (entrada ? "cobrado" : "pago") + "</label>" +
-      '<label class="chk"><input type="radio" name="modo" value="parcial"> Foi pagamento parcial: o restante continua em aberto</label></div>' +
+      '<label class="chk"><input type="radio" name="modo" value="parcial"> Foi ' + (entrada ? "recebimento" : "pagamento") + ' parcial: o restante continua em aberto</label></div>' +
       '<div id="b-prev" class="msg"></div></div>',
       "Confirmar", async function (form) {
         var data = form.elements.data.value, conta = form.elements.conta.value;
