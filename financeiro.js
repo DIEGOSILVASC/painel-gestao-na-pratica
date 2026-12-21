@@ -62,11 +62,15 @@
       db.from("contas_financeiras").select("*").eq("empresa_id", empId).order("nome"),
       db.from("plano_contas").select("*").eq("empresa_id", empId).order("ordem"),
       todos(function () { return db.from("pessoas").select("*").eq("empresa_id", empId).order("nome"); }),
-      todos(function () { return db.from("lancamentos").select("*").eq("empresa_id", empId).is("excluido_em", null).order("data_vencimento"); })
+      todos(function () { return db.from("lancamentos").select("*").eq("empresa_id", empId).is("excluido_em", null).order("data_vencimento"); }),
+      db.from("estoques").select("*").eq("empresa_id", empId).order("mes"),
+      db.from("financeiro_config").select("*").eq("empresa_id", empId)
     ]);
     if (r[0].error) throw r[0].error; if (r[1].error) throw r[1].error; if (r[2].error) throw r[2].error;
     d.unidades = r[0].data || []; d.contas = r[1].data || []; d.plano = r[2].data || [];
     d.pessoas = r[3]; d.lancs = r[4];
+    d.estoques = r[5] && !r[5].error ? r[5].data || [] : [];
+    d.cfg = r[6] && !r[6].error && r[6].data && r[6].data[0] ? r[6].data[0] : { empresa_id: empId, controla_estoque: false };
     F.dados = d; F.empId = empId;
     indexar();
   }
@@ -86,6 +90,27 @@
     return F.dados.contas.filter(function (c) {
       return (!F.unidadeId || c.unidade_id === F.unidadeId) && (!somenteAtivas || c.ativa);
     });
+  }
+  // Estoque final a custo por mês ("AAAA-MM" -> centavos), somando as unidades do escopo. Mês só conta se todas as unidades têm valor.
+  function unidadesDoEscopo() {
+    var d = F.dados;
+    return F.unidadeId ? d.unidades.filter(function (u) { return u.id === F.unidadeId; }) : d.unidades.filter(function (u) { return u.ativa; });
+  }
+  function estoqueMapa() {
+    var d = F.dados, us = unidadesDoEscopo(), por = {}, mapa = {};
+    (d.estoques || []).forEach(function (e) { (por[e.mes.slice(0, 7)] = por[e.mes.slice(0, 7)] || {})[e.unidade_id] = L.emCentavos(e.valor); });
+    Object.keys(por).forEach(function (k) {
+      if (us.length && us.every(function (u) { return por[k][u.id] !== undefined; })) mapa[k] = us.reduce(function (s, u) { return s + por[k][u.id]; }, 0);
+    });
+    return mapa;
+  }
+  function contaMercadoria() {
+    var alvo = L.normalizar("VAR - Mercadoria");
+    return F.dados.plano.filter(function (c) { return c.ativa && c.bloco === "variavel" && L.normalizar(c.nome) === alvo; })[0] || null;
+  }
+  function paramCmv() {
+    var d = F.dados, c = contaMercadoria();
+    return d.cfg && d.cfg.controla_estoque && c ? { contaId: c.id, estoques: estoqueMapa() } : null;
   }
   function unidadePadrao() {
     var d = F.dados;
@@ -857,7 +882,7 @@
     var ano = params.get("ano") && anos[params.get("ano")] ? +params.get("ano") : +hoje.slice(0, 4);
     var ls = lancsEscopo();
     var saldoBase = contasEscopo(false).reduce(function (s, c) { return s + L.emCentavos(c.saldo_inicial); }, 0);
-    var rel = L.montarRelatorio({ lancs: ls, plano: d.plano, ano: ano, hoje: hoje, modo: modo, saldoInicialBase: saldoBase });
+    var rel = L.montarRelatorio({ lancs: ls, plano: d.plano, ano: ano, hoje: hoje, modo: modo, saldoInicialBase: saldoBase, cmv: paramCmv() });
     var campo = modo === "caixa" ? "data_pagamento" : "data_competencia";
     var linhas = [], contador = 0;
     var visao = ["av", "ah", "completo"].indexOf(params.get("v")) >= 0 ? params.get("v") : "valor";
@@ -888,7 +913,7 @@
           if (cheio) return '<td class="num">' + celula(v) + '</td><td class="num av">' + celVisV(valores, k, "av") + '</td><td class="num ah">' + celVisV(valores, k, "ah") + "</td>";
           return '<td class="num">' + (visao === "valor" ? celula(v) : celVis(valores, k)) + "</td>";
         }).join("") +
-        (opts.pct ? '<td class="num tot">' + (opts.pctAno === null ? '<span class="zero">–</span>' : opts.pctAno.toFixed(1).replace(".", ",") + "%") + "</td>" + (cheio ? '<td class="av"></td>' : "")
+        (opts.semTotal ? '<td class="num tot"><span class="zero">–</span></td>' + (cheio ? '<td class="av"></td>' : "") : opts.pct ? '<td class="num tot">' + (opts.pctAno === null ? '<span class="zero">–</span>' : opts.pctAno.toFixed(1).replace(".", ",") + "%") + "</td>" + (cheio ? '<td class="av"></td>' : "")
           : cheio ? '<td class="num tot">' + celula(totalAno(valores)) + '</td><td class="num av">' + totVisV(valores, "av") + "</td>"
           : '<td class="num tot">' + (visao === "valor" ? celula(totalAno(valores)) : totVis(valores)) + "</td>") + "</tr>";
     }
@@ -916,7 +941,14 @@
           por[g].forEach(function (it) { linhas.push(linhaCat("c" + (++contador), gid, 2, it)); });
         });
       } else {
-        itens.forEach(function (it) { linhas.push(linhaCat("c" + (++contador), id, 1, it)); });
+        itens.forEach(function (it) {
+          if (!it.cmv) { linhas.push(linhaCat("c" + (++contador), id, 1, it)); return; }
+          var cid = "m" + (++contador), x = it.cmv, sem = x.semContagem.length > 0;
+          linhas.push(cab(cid, id, 1, "CMV: custo da mercadoria vendida" + (sem ? " *" : ""), it.valores, { filhos: true }));
+          linhas.push(cab("m" + (++contador), cid, 2, "Estoque inicial", x.ei, { semTotal: true }));
+          linhas.push(cab("m" + (++contador), cid, 2, "(+) Compras de mercadorias", x.compras));
+          linhas.push(cab("m" + (++contador), cid, 2, "(−) Estoque final", x.ef, { semTotal: true }));
+        });
       }
     }
     bloco("receita", "Receitas", "");
@@ -946,6 +978,10 @@
     var notaRodape = "Transferências entre contas não entram nesta tabela. Gastos aparecem como valores positivos e são subtraídos na escada; receitas financeiras reduzem os gastos fixos." +
       (visao === "av" ? " AV: cada linha dividida pela receita do mesmo mês." : visao === "ah" ? " AH: variação sobre o mês anterior; o primeiro mês com valor e os meses após um mês zerado ficam sem comparação (–)." :
         cheio ? " AV: cada linha dividida pela receita do mesmo mês. AH: variação sobre o mês anterior (sem comparação quando o mês anterior é zero)." : "");
+    if (rel.cmv) {
+      notaRodape += " CMV = estoque inicial + compras − estoque final, com o estoque contado a custo (Cadastros, Estoque e CMV)." +
+        (rel.cmv.semContagem.length ? " * Sem contagem de estoque em " + rel.cmv.semContagem.map(function (m) { return MESES[m]; }).join(", ") + ": nesses meses o painel usou as compras do mês no lugar do CMV." : "");
+    }
     var tabela;
     if (!tem) tabela = '<div class="vazio">Ainda não há lançamentos neste ano.</div>';
     else if (cheio) {
@@ -995,14 +1031,14 @@
   // =====================================================================
   function vCadastros(el, params) {
     var aba = params.get("aba") || "contas";
-    var abas = [["contas", "Contas financeiras"], ["plano", "Plano de contas"], ["pessoas", "Clientes e fornecedores"]];
+    var abas = [["contas", "Contas financeiras"], ["plano", "Plano de contas"], ["pessoas", "Clientes e fornecedores"], ["estoque", "Estoque e CMV"]];
     if (A.ehAdmin()) abas.push(["unidades", "CNPJs da empresa"]);
     if (!abas.some(function (a) { return a[0] === aba; })) aba = "contas";
     el.innerHTML = '<div class="card"><div class="abas2">' + abas.map(function (a) {
       return '<a href="#/financeiro/cadastros?aba=' + a[0] + '"' + (a[0] === aba ? ' class="ativa"' : "") + ">" + a[1] + "</a>";
     }).join("") + '</div><div id="cad-corpo"></div></div>';
     var c = $("#cad-corpo", el);
-    ({ contas: cadContas, plano: cadPlano, pessoas: cadPessoas, unidades: cadUnidades })[aba](c);
+    ({ contas: cadContas, plano: cadPlano, pessoas: cadPessoas, estoque: cadEstoque, unidades: cadUnidades })[aba](c, params);
   }
 
   var TIPOS_CONTA = { banco: "Conta bancária", caixinha: "Caixinha (dinheiro em espécie)" };
@@ -1162,6 +1198,60 @@
     });
   }
 
+  function cadEstoque(el, params) {
+    var d = F.dados, ativo = !!(d.cfg && d.cfg.controla_estoque), hoje = A.hojeISO(), anoAtual = +hoje.slice(0, 4);
+    var ano = params && params.get("ano") ? +params.get("ano") : anoAtual;
+    var us = d.unidades.filter(function (u) { return u.ativa; });
+    var un = (params && params.get("un") && d.unidadePorId[params.get("un")]) ? params.get("un") : (unidadePadrao() || (us[0] && us[0].id));
+    var h = '<p class="muted small">Por padrão, o que a empresa compra para revender entra como gasto no mês da compra (categoria “VAR - Mercadoria”). Isso funciona bem quando o estoque se repõe e não muda muito. ' +
+      "Quem quiser mais precisão conta o estoque no fim de cada mês, a custo, e o painel passa a calcular o <b>CMV = estoque inicial + compras − estoque final</b>.</p>" +
+      '<label class="chk"><input type="checkbox" id="e-ativo"' + (ativo ? " checked" : "") + "> Controlar o estoque e calcular o CMV" +
+      dica("Desligado: as compras de mercadorias são o gasto do mês. Ligado: o gasto passa a ser o CMV, nos meses em que você informar o estoque final e o do mês anterior. Nos meses sem contagem o painel usa as compras e avisa no Resultado.") + "</label>";
+    if (!ativo) { el.innerHTML = h; $("#e-ativo", el).onchange = function () { salvarCfg(this.checked); }; return; }
+    var ms = {}; (d.estoques || []).forEach(function (e) { if (e.unidade_id === un) ms[e.mes.slice(0, 7)] = e; });
+    h += '<div class="linha">' + (us.length > 1 ? '<div class="fixo"><label for="e-un">CNPJ</label><select id="e-un">' + us.map(function (u) { return '<option value="' + esc(u.id) + '"' + (u.id === un ? " selected" : "") + ">" + esc(u.nome) + "</option>"; }).join("") + "</select></div>" : "") +
+      '<div class="fixo"><label for="e-ano">Ano</label><select id="e-ano">' + [anoAtual - 1, anoAtual, anoAtual + 1].map(function (a) { return "<option" + (a === ano ? " selected" : "") + ">" + a + "</option>"; }).join("") + "</select></div></div>" +
+      '<p class="small muted">Digite o valor do estoque no <b>último dia</b> de cada mês, <b>a preço de custo</b> (o que a mercadoria custou, não o preço de venda). Dezembro do ano anterior serve de estoque inicial de janeiro. Deixe em branco o mês que não foi contado.</p>' +
+      '<form id="e-form" class="fin"><div class="tabela-rolagem"><table class="lista"><thead><tr><th>Fim de</th><th class="num">Estoque a custo (R$)</th></tr></thead><tbody>';
+    var chaves = [(ano - 1) + "-12"]; for (var m = 1; m <= 12; m++) chaves.push(ano + "-" + (m < 10 ? "0" : "") + m);
+    chaves.forEach(function (k) {
+      var mes = +k.slice(5, 7), e = ms[k];
+      h += '<tr><td data-label="Fim de">' + MESES[mes - 1] + "/" + k.slice(0, 4) + '</td><td class="num" data-label="Estoque a custo (R$)"><input name="m_' + k + '" inputmode="decimal" class="est-in" placeholder="não contado" value="' + (e ? esc(L.numeroBR(L.emCentavos(e.valor))) : "") + '"></td></tr>';
+    });
+    h += '</tbody></table></div><div id="e-msg"></div><div class="acoes"><button class="btn" type="submit">Salvar estoque</button></div></form>';
+    el.innerHTML = h;
+    $("#e-ativo", el).onchange = function () { salvarCfg(this.checked); };
+    var su = $("#e-un", el); if (su) su.onchange = function () { location.hash = "#/financeiro/cadastros?aba=estoque&ano=" + ano + "&un=" + this.value; };
+    $("#e-ano", el).onchange = function () { location.hash = "#/financeiro/cadastros?aba=estoque&ano=" + this.value + "&un=" + un; };
+    $("#e-form", el).onsubmit = async function (ev) {
+      ev.preventDefault();
+      var msg = $("#e-msg", el), rows = [], apagar = [], erro = "";
+      chaves.forEach(function (k) {
+        var txt = this.elements["m_" + k].value.trim(), atual = ms[k];
+        if (!txt) { if (atual) apagar.push(atual); return; }
+        var cent = L.parseValor(txt);
+        if (isNaN(cent) || cent < 0) { erro = "Valor inválido em " + MESES[+k.slice(5, 7) - 1] + "/" + k.slice(0, 4) + ". Use números positivos, por exemplo 12.500,00."; return; }
+        rows.push({ empresa_id: F.empId, unidade_id: un, mes: k + "-01", valor: L.paraBanco(cent) });
+      }, this);
+      if (erro) { msg.className = "msg erro"; msg.textContent = erro; return; }
+      var btn = $("button[type=submit]", el); btn.disabled = true;
+      var r = rows.length ? await db.from("estoques").upsert(rows, { onConflict: "unidade_id,mes" }).select() : { data: [] };
+      if (r.error) { btn.disabled = false; msg.className = "msg erro"; msg.textContent = erroBanco(r.error); return; }
+      for (var i = 0; i < apagar.length; i++) {
+        var rd = await db.from("estoques").delete().eq("id", apagar[i].id);
+        if (rd.error) { btn.disabled = false; msg.className = "msg erro"; msg.textContent = erroBanco(rd.error); return; }
+      }
+      var chv = chaves.map(function (k) { return k + "-01"; });
+      d.estoques = d.estoques.filter(function (e) { return !(e.unidade_id === un && chv.indexOf(e.mes) >= 0); }).concat(r.data || []);
+      btn.disabled = false; msg.className = "msg ok"; msg.textContent = "Estoque salvo. O Resultado já usa estes valores.";
+    };
+    async function salvarCfg(v) {
+      var r = await db.from("financeiro_config").upsert({ empresa_id: F.empId, controla_estoque: v, atualizado_em: new Date().toISOString() }, { onConflict: "empresa_id" }).select();
+      if (r.error) { alert(erroBanco(r.error)); d.cfg = d.cfg || {}; F.rerender(); return; }
+      d.cfg = r.data && r.data[0] ? r.data[0] : { empresa_id: F.empId, controla_estoque: v };
+      F.rerender();
+    }
+  }
   function cadUnidades(el) {
     var d = F.dados;
     var h = '<p class="muted small">Cada CNPJ da empresa é uma unidade. Contas financeiras pertencem a uma unidade; categorias, clientes e fornecedores são comuns a todas. Só a OTIMIZE cadastra unidades.</p>' +

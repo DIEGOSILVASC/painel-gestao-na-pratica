@@ -237,3 +237,4 @@ body.fin-cheia main#conteudo,body.fin-cheia #conteudo{max-width:none;padding:12p
 .fin .tela-cheia-topo .acoes-topo{display:flex;gap:8px}
 .fin .rot-fake{display:block;height:1.4em}
 @media print{body.fin-cheia .acoes-topo,body.fin-cheia .abas2,body.fin-cheia #r-ano,body.fin-cheia label{display:none}.fin table.escada.completo{font-size:.6rem}}
+.fin .est-in { max-width: 170px; text-align: right; margin: 0; }

@@ -217,17 +217,37 @@
     ordenarPlano(plano).forEach(function (c) {
       if (!blocos[c.bloco]) return;
       var vals = linhas[c.id];
-      if (!vals && !p.mostrarVazias) return;
+      var forcar = !!(p.cmv && !caixa && c.id === p.cmv.contaId);
+      if (!vals && !p.mostrarVazias && !forcar) return;
       vals = vals || zeros();
       blocos[c.bloco].push({ conta: c, valores: vals });
       totais[c.bloco] = soma(totais[c.bloco], vals, 1);
     });
+    // CMV (inventário periódico): a linha de compras de mercadorias passa a mostrar EI + compras − EF nos meses com estoque contado.
+    // Mês sem contagem (do final ou do início) continua com as compras e fica marcado em semContagem.
+    var cmvInfo = null;
+    if (p.cmv && !caixa) {
+      var itemCmv = blocos.variavel.filter(function (it) { return it.conta.id === p.cmv.contaId; })[0];
+      if (itemCmv) {
+        var compras = itemCmv.valores, est = p.cmv.estoques || {}, ei = [], ef = [], cmv = [], sem = [];
+        for (var m = 0; m < 12; m++) {
+          var kf = ano + "-" + (m < 9 ? "0" : "") + (m + 1);
+          var ki = m === 0 ? (ano - 1) + "-12" : ano + "-" + (m < 10 ? "0" : "") + m;
+          if (est[kf] !== undefined && est[ki] !== undefined) { ei.push(est[ki]); ef.push(est[kf]); cmv.push(est[ki] + compras[m] - est[kf]); }
+          else { ei.push(0); ef.push(0); cmv.push(compras[m]); sem.push(m); }
+        }
+        cmvInfo = { contaId: itemCmv.conta.id, compras: compras, ei: ei, ef: ef, semContagem: sem };
+        itemCmv.valores = cmv; itemCmv.cmv = cmvInfo;
+        totais.variavel = zeros();
+        blocos.variavel.forEach(function (it) { totais.variavel = soma(totais.variavel, it.valores, 1); });
+      }
+    }
     var margem = soma(totais.receita, totais.variavel, -1);
     var operacional = soma(margem, totais.fixo, -1);
     var variacao = mov.slice(), saldoInicial = (p.saldoInicialBase || 0) + antes, saldos = [], acc = saldoInicial;
     variacao.forEach(function (x) { acc += x; saldos.push(acc); });
     return {
-      blocos: blocos, totais: totais, margem: margem, operacional: operacional,
+      blocos: blocos, totais: totais, margem: margem, operacional: operacional, cmv: cmvInfo,
       variacao: variacao, saldoInicial: saldoInicial, saldoFinal: saldos
     };
   }
