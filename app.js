@@ -278,7 +278,8 @@
       html += '<div class="item"><div class="corpo"><b>' + esc(x.titulo) + "</b>" +
         (ehAdmin() ? ' <span class="etiqueta ' + (x.publicado ? "ok" : "alerta") + '">' + (x.publicado ? "publicado" : "rascunho") + "</span>" : "") +
         '</div><div>' +
-        '<button class="btn peq" data-baixar="' + esc(x.caminho_storage || "") + '"' + (x.caminho_storage ? "" : " disabled") + ">Baixar</button>" +
+        (x.link_externo ? '<a class="btn peq" href="' + esc(x.link_externo) + '" target="_blank" rel="noopener">Abrir no Drive</a>' :
+          '<button class="btn peq" data-baixar="' + esc(x.caminho_storage || "") + '"' + (x.caminho_storage ? "" : " disabled") + ">Baixar</button>") +
         (ehAdmin() ? ' <button class="btn sec peq" data-pub="' + esc(x.id) + '" data-val="' + (x.publicado ? "0" : "1") + '">' + (x.publicado ? "Despublicar" : "Publicar") + "</button>" +
           ' <button class="btn sec peq" data-del-mat="' + esc(x.id) + '">Excluir</button>' : "") +
         "</div></div>";
@@ -287,9 +288,10 @@
     if (ehAdmin()) {
       html += '<div class="card"><h3>Adicionar material</h3><form id="f-mat"><div class="linha">' +
         '<div><label>Título</label><input id="m-tit" required></div>' +
-        '<div><label>Arquivo</label><input id="m-arq" type="file" required></div>' +
+        '<div><label>Arquivo do seu computador</label><input id="m-arq" type="file"></div>' +
+        '<div><label>ou link do Google Drive</label><input id="m-link" type="url" placeholder="https://drive.google.com/..."></div>' +
         '<div class="fixo"><button class="btn" type="submit">Enviar</button></div></div></form>' +
-        '<p class="muted small">O arquivo vai para o armazenamento privado e entra como rascunho. Só aparece para as empresas depois de publicado.</p><div id="m-msg"></div></div>';
+        '<p class="muted small">O arquivo vai para o armazenamento privado; o link do Drive é apenas guardado (compartilhe o arquivo no Drive com quem for abrir). Entra como rascunho e só aparece para as empresas depois de publicado.</p><div id="m-msg"></div></div>';
     }
     el.innerHTML = html;
 
@@ -319,12 +321,20 @@
     });
     document.getElementById("f-mat").onsubmit = async function (ev) {
       ev.preventDefault();
+      var msg = document.getElementById("m-msg");
       var arq = document.getElementById("m-arq").files[0];
-      var caminho = id + "/" + Date.now() + "-" + nomeArquivoSeguro(arq.name);
-      var up = await db.storage.from("materiais").upload(caminho, arq);
-      if (up.error) return (document.getElementById("m-msg").innerHTML = aviso("erro", "Falha no envio: " + up.error.message));
+      var link = document.getElementById("m-link").value.trim();
+      if (!arq && !link) return (msg.innerHTML = aviso("erro", "Escolha um arquivo ou cole um link do Google Drive."));
+      if (arq && link) return (msg.innerHTML = aviso("erro", "Use só uma das opções: arquivo ou link."));
+      if (link && !/^https:\/\/(drive|docs)\.google\.com\//i.test(link)) return (msg.innerHTML = aviso("erro", "O link precisa começar com https://drive.google.com/ ou https://docs.google.com/."));
+      var caminho = null;
+      if (arq) {
+        caminho = id + "/" + Date.now() + "-" + nomeArquivoSeguro(arq.name);
+        var up = await db.storage.from("materiais").upload(caminho, arq);
+        if (up.error) return (msg.innerHTML = aviso("erro", "Falha no envio: " + up.error.message));
+      }
       var ins = await db.from("materiais").insert({
-        modulo_id: id, titulo: document.getElementById("m-tit").value.trim(), caminho_storage: caminho, ordem: lista.length + 1, publicado: false
+        modulo_id: id, titulo: document.getElementById("m-tit").value.trim(), caminho_storage: caminho, link_externo: link || null, ordem: lista.length + 1, publicado: false
       });
       if (ins.error) return (document.getElementById("m-msg").innerHTML = aviso("erro", ins.error.message));
       rotear();
