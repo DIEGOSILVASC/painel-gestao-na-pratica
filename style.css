@@ -224,3 +224,16 @@ nav.menu a.destaque{background:#990000;color:#fff;font-weight:700;margin-left:10
 .fin .combo-vazio{padding:10px 12px;color:#5c5c5c}
 .fin .tb input[value=saida]:checked+span{background:#6E1C00;border-color:#6E1C00}
 dialog.fin-dlg .combo-lista{position:static;box-shadow:none;max-height:200px}
+body.fin-cheia header.top,body.fin-cheia nav.menu{display:none}
+body.fin-cheia main#conteudo,body.fin-cheia #conteudo{max-width:none;padding:12px 16px}
+.fin table.escada.completo{font-size:.78rem;table-layout:fixed;width:1944px}
+.fin table.escada.completo th.mes{text-align:center;border-left:1px solid #5c5c5c}
+.fin table.escada.completo th.sub{font-size:.68rem;font-weight:400;opacity:.85}
+.fin table.escada.completo td.av,.fin table.escada.completo td.ah{color:#5c5c5c;font-size:.74rem}
+.fin table.escada.completo td.av{border-left:1px dotted #bbb}
+.fin table.escada.completo tbody th:first-child,.fin table.escada.completo thead tr:first-child th:first-child{position:sticky;left:0;z-index:2;background:#fff}
+.fin table.escada.completo thead tr:first-child th:first-child{background:#231F20}
+.fin table.escada.completo tr.destaque th:first-child,.fin table.escada.completo tr.resultado th:first-child{background:#F6F6F6}
+.fin .tela-cheia-topo .acoes-topo{display:flex;gap:8px}
+.fin .rot-fake{display:block;height:1.4em}
+@media print{body.fin-cheia .acoes-topo,body.fin-cheia .abas2,body.fin-cheia #r-ano,body.fin-cheia label{display:none}.fin table.escada.completo{font-size:.6rem}}

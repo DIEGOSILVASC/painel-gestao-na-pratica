@@ -147,6 +147,7 @@
   }
 
   async function rotear() {
+    if (!/^#\/financeiro\/completo/.test(location.hash)) document.body.classList.remove("fin-cheia");
     if (!acessoLiberado()) return;
     var h = (location.hash || "#/inicio").replace(/^#\//, "").split("/");
     var rota = h[0] || "inicio", arg = h[1];
