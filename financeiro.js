@@ -640,21 +640,41 @@
       '<label class="chk"><input type="checkbox" id="b-dif" name="dif"> ' + (entrada ? "Recebi um valor diferente do lançado" : "Paguei um valor diferente do lançado") +
       dica("Marque se houve juros, multa ou desconto. A diferença é lançada automaticamente na categoria Fin - Juros e IOF (quando é custo) ou Fin - Receitas financeiras (quando é ganho), na mesma data e conta.") + "</label>" +
       '<div id="b-difbox" hidden>' + rotulo(entrada ? "Valor realmente recebido (R$)" : "Valor realmente pago (R$)", "Digite o total que " + (entrada ? "entrou" : "saiu") + " da conta, por exemplo 1.500,00.", "b-val") +
-      '<input id="b-val" name="valorpago" inputmode="decimal" value="' + esc(L.numeroBR(orig)) + '"><div id="b-prev" class="msg"></div></div>',
+      '<input id="b-val" name="valorpago" inputmode="decimal" value="' + esc(L.numeroBR(orig)) + '"><div id="b-modobox" hidden><p class="rot">O que aconteceu com a diferença?</p>' +
+      '<label class="chk"><input type="radio" name="modo" value="desconto"> Foi desconto: o restante não será mais ' + (entrada ? "cobrado" : "pago") + "</label>" +
+      '<label class="chk"><input type="radio" name="modo" value="parcial"> Foi pagamento parcial: o restante continua em aberto</label></div>' +
+      '<div id="b-prev" class="msg"></div></div>',
       "Confirmar", async function (form) {
         var data = form.elements.data.value, conta = form.elements.conta.value;
         if (!data || !conta) return "Informe a data e a conta.";
-        var extra = null;
+        var extra = null, parcialCent = 0, vpCent = 0;
         if (form.elements.dif.checked) {
           var vp = L.parseValor(form.elements.valorpago.value);
           if (isNaN(vp) || vp <= 0) return "Digite o valor realmente " + (entrada ? "recebido" : "pago") + ", por exemplo 1.500,00.";
-          extra = difBaixa(l, vp);
-          if (extra && !extra.cat) return "A categoria “" + extra.nomeCat + "” não está ativa no plano de contas. Ative ou crie em Cadastros e tente de novo.";
+          if (vp < orig) {
+            var modo = form.elements.modo.value;
+            if (!modo) return "Informe se a diferença foi desconto ou pagamento parcial.";
+            if (modo === "parcial") { parcialCent = orig - vp; vpCent = vp; }
+          }
+          if (!parcialCent) {
+            extra = difBaixa(l, vp);
+            if (extra && !extra.cat) return "A categoria “" + extra.nomeCat + "” não está ativa no plano de contas. Ative ou crie em Cadastros e tente de novo.";
+          }
         }
-        var r = await db.from("lancamentos").update({ data_pagamento: data, conta_financeira_id: conta }).eq("id", l.id);
+        var patch = { data_pagamento: data, conta_financeira_id: conta };
+        if (parcialCent) patch.valor = L.paraBanco(vpCent);
+        var r = await db.from("lancamentos").update(patch).eq("id", l.id);
         if (r.error) return erroBanco(r.error);
-        atualizarLocal(l.id, { data_pagamento: data, conta_financeira_id: conta });
+        atualizarLocal(l.id, patch);
         guardarLocal("fin_ultima_conta_" + F.empId, conta);
+        if (parcialCent) {
+          var resto = { empresa_id: F.empId, unidade_id: l.unidade_id, tipo: l.tipo, valor: L.paraBanco(parcialCent), data_competencia: l.data_competencia, data_vencimento: l.data_vencimento,
+            conta_plano_id: l.conta_plano_id, pessoa_id: l.pessoa_id || null, documento: l.documento || null,
+            observacoes: "Saldo restante de " + (entrada ? "recebimento" : "pagamento") + " parcial de " + L.dataBR(data) + " (valor original " + L.moeda(orig) + ")" };
+          var r3 = await db.from("lancamentos").insert([resto]).select();
+          if (r3.error) return "O " + (entrada ? "recebimento" : "pagamento") + " parcial foi registrado, mas o saldo restante não: " + erroBanco(r3.error) + " Lance os " + L.moeda(parcialCent) + " restantes à mão em Novo lançamento.";
+          r3.data.forEach(function (x) { F.dados.lancs.push(x); });
+        }
         if (extra) {
           var linhas = L.gerarLancamentos({
             empresaId: F.empId, unidadeId: l.unidade_id, tipo: extra.tipo, valorCent: extra.valorCent, pessoaId: l.pessoa_id, planoId: extra.cat.id,
@@ -666,10 +686,19 @@
           r2.data.forEach(function (x) { F.dados.lancs.push(x); });
         }
       });
-    var chk = $("#b-dif", dlg), box = $("#b-difbox", dlg), val = $("#b-val", dlg), prev = $("#b-prev", dlg);
+    var chk = $("#b-dif", dlg), box = $("#b-difbox", dlg), val = $("#b-val", dlg), prev = $("#b-prev", dlg), modoBox = $("#b-modobox", dlg);
+    Array.prototype.forEach.call(modoBox.querySelectorAll("input"), function (i) { i.onchange = function () { atualizarPrev(); }; });
     function atualizarPrev() {
       var vp = L.parseValor(val.value), dataTxt = L.dataBR($("#b-data", dlg).value || A.hojeISO());
       if (isNaN(vp) || vp <= 0) { prev.className = "msg"; prev.innerHTML = ""; return; }
+      var menor = vp < orig, modo = menor ? (modoBox.querySelector("input:checked") || {}).value : "";
+      modoBox.hidden = !menor;
+      if (menor && modo === "parcial") {
+        prev.className = "msg ok";
+        prev.innerHTML = "Este lançamento passa a valer <b>" + L.moeda(vp) + "</b> (" + (entrada ? "recebido" : "pago") + " em " + dataTxt + "). Será criado outro de <b>" + L.moeda(orig - vp) + "</b>, <b>em aberto</b>, com vencimento " + L.dataBR(l.data_vencimento) + " e a mesma categoria" + (l.pessoa_id ? " e " + (entrada ? "cliente" : "fornecedor") : "") + ".";
+        return;
+      }
+      if (menor && !modo) { prev.className = "msg"; prev.innerHTML = "Escolha acima se foi desconto ou pagamento parcial."; return; }
       var x = difBaixa(l, vp);
       if (!x) { prev.className = "msg"; prev.innerHTML = "Mesmo valor do lançamento: nada a registrar."; return; }
       prev.className = "msg ok";
